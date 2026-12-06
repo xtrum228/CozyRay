@@ -8,20 +8,94 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Check sources and generate Android project
+        run: |
+          echo "Files in repo:"; ls -R . | grep -v '^./.git' | head -50
+          test -f src/main.cpp || { echo "ERROR: src/main.cpp missing in repo"; exit 1; }
+          test -f CMakeLists.txt || { echo "ERROR: CMakeLists.txt missing in repo"; exit 1; }
+          mkdir -p assets android/app/src/main
+          cp /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf assets/font.ttf
+
+          cat > android/settings.gradle <<'EOT'
+          pluginManagement {
+              repositories { google(); mavenCentral(); gradlePluginPortal() }
+          }
+          dependencyResolutionManagement {
+              repositories { google(); mavenCentral() }
+          }
+          rootProject.name = "CozyHouse"
+          include ':app'
+          EOT
+
+          cat > android/build.gradle <<'EOT'
+          plugins {
+              id 'com.android.application' version '8.5.2' apply false
+          }
+          EOT
+
+          echo "android.useAndroidX=true" > android/gradle.properties
+
+          cat > android/app/build.gradle <<'EOT'
+          plugins { id 'com.android.application' }
+          android {
+              namespace 'com.demo.cozyhouse'
+              compileSdk 34
+              ndkVersion '26.1.10909125'
+              defaultConfig {
+                  applicationId 'com.demo.cozyhouse'
+                  minSdk 24
+                  targetSdk 34
+                  versionCode 1
+                  versionName '1.0'
+                  ndk { abiFilters 'arm64-v8a' }
+                  externalNativeBuild { cmake { arguments '-DANDROID_STL=c++_static'; cppFlags '-std=c++17' } }
+              }
+              externalNativeBuild { cmake { path file('../../CMakeLists.txt') } }
+              sourceSets { main { assets.srcDirs = ['../../assets'] } }
+              buildTypes { release { minifyEnabled false } }
+          }
+          EOT
+
+          cat > android/app/src/main/AndroidManifest.xml <<'EOT'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-feature android:glEsVersion="0x00020000" android:required="true" />
+              <application android:label="Cozy House" android:hasCode="false" android:allowBackup="false">
+                  <activity
+                      android:name="android.app.NativeActivity"
+                      android:exported="true"
+                      android:screenOrientation="landscape"
+                      android:configChanges="orientation|keyboardHidden|screenSize|screenLayout|uiMode"
+                      android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
+                      <meta-data android:name="android.app.lib_name" android:value="main" />
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOT
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
+
       - name: Install Android SDK/NDK pieces
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0" "ndk;26.1.10909125" "cmake;3.22.1"
+
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+
       - name: Build debug APK
         working-directory: android
         run: gradle assembleDebug --no-daemon
+
       - uses: actions/upload-artifact@v4
         with:
           name: CozyHouse-APK
