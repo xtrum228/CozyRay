@@ -12,7 +12,12 @@ jobs:
       - name: Check sources and generate Android project
         run: |
           echo "Files in repo:"; ls -R . | grep -v '^./.git' | head -50
-          test -f src/main.cpp || { echo "ERROR: src/main.cpp missing in repo"; exit 1; }
+          # телефон мог переименовать папки с заглавной буквы (SRC вместо src), Linux это различает
+          MAIN=$(find . -iname main.cpp -not -path './.git/*' -not -path './src/*' | head -1)
+          if [ -n "$MAIN" ]; then mkdir -p src && cp "$MAIN" src/main.cpp; fi
+          test -f src/main.cpp || { echo "ERROR: main.cpp not found in repo"; exit 1; }
+          CM=$(find . -maxdepth 1 -iname cmakelists.txt | head -1)
+          if [ -n "$CM" ] && [ "$CM" != "./CMakeLists.txt" ]; then cp "$CM" CMakeLists.txt; fi
           test -f CMakeLists.txt || { echo "ERROR: CMakeLists.txt missing in repo"; exit 1; }
           mkdir -p assets android/app/src/main
           cp /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf assets/font.ttf
